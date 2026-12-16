@@ -2,6 +2,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,9 +46,26 @@ Do not include markdown fences."""
         },
         method="POST"
     )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data = json.loads(response.read().decode("utf-8"))
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:1200]
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                wait_seconds = 5 * (2 ** attempt)
+                print(f"Gemini temporarily unavailable (HTTP {exc.code}); retrying in {wait_seconds}s...")
+                time.sleep(wait_seconds)
+                continue
+            raise RuntimeError(f"Gemini API returned HTTP {exc.code}: {detail}") from None
+        except urllib.error.URLError as exc:
+            if attempt < 3:
+                wait_seconds = 5 * (2 ** attempt)
+                print(f"Network issue calling Gemini; retrying in {wait_seconds}s...")
+                time.sleep(wait_seconds)
+                continue
+            raise RuntimeError(f"Could not connect to Gemini API: {exc}") from None
         text = data["candidates"][0]["content"]["parts"][0]["text"]
         story = json.loads(text)
         if not isinstance(story.get("scenes"), list) or len(story["scenes"]) != 6:
@@ -56,9 +74,6 @@ Do not include markdown fences."""
             if not isinstance(story.get(key), str) or not story[key].strip():
                 raise ValueError(f"Gemini response is missing {key}.")
         return story, "Gemini API"
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:1200]
-        raise RuntimeError(f"Gemini API returned HTTP {exc.code}: {detail}") from None
     except (KeyError, IndexError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Could not parse Gemini response: {exc}") from None
 
