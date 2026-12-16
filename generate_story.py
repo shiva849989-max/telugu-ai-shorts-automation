@@ -1,58 +1,83 @@
+import json
+import os
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Phase 1: a no-API starter that proves the scheduled GitHub Actions workflow.
-# Later we can connect a free-tier AI API for original stories.
+MODEL = "gemini-3.5-flash-lite"
+API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
 
-STORIES = [
-    {
-        "title": "చిన్న ఉడుత చేసిన గొప్ప సహాయం",
-        "hook": "ఒక చిన్న ఉడుత చేసిన పని మొత్తం అడవిని మార్చేసింది!",
-        "scenes": [
-            "ఒక అడవిలో చిన్న ఉడుతకు ఒక్క పండు మాత్రమే దొరికింది.",
-            "దారిలో ఆకలితో ఉన్న చిన్న పక్షి కనిపించింది.",
-            "ఉడుత తన పండును రెండు భాగాలుగా చేసి పక్షికి ఇచ్చింది.",
-            "ఆ సహాయం చూసిన ఇతర జంతువులు కూడా ఆహారం పంచుకున్నాయి.",
-            "ఆ రోజు అడవిలో ఎవ్వరూ ఆకలితో ఉండలేదు."
-        ],
-        "moral": "పంచుకుంటే ఆనందం రెట్టింపు అవుతుంది."
-    },
-    {
-        "title": "ధైర్యమైన చిన్న దీపం",
-        "hook": "చీకటిని గెలవడానికి పెద్ద వెలుగు అవసరం లేదు!",
-        "scenes": [
-            "ఒక గ్రామంలో రాత్రి అకస్మాత్తుగా విద్యుత్ పోయింది.",
-            "ఒక చిన్న దీపం తన వెలుగును కోల్పోకుండా వెలిగింది.",
-            "ఆ వెలుగుతో ఒక చిన్నారి తన దారిని కనుగొన్నాడు.",
-            "ఆ చిన్న దీపం చూసి అందరూ తమ దీపాలను వెలిగించారు.",
-            "చిన్న వెలుగులు కలసి గ్రామమంతా ప్రకాశించాయి."
-        ],
-        "moral": "చిన్న ప్రయత్నం కూడా పెద్ద మార్పు తీసుకురాగలదు."
-    },
-    {
-        "title": "నిజాయితీగల బాలుడు",
-        "hook": "దొరికిన డబ్బు అతని జీవితాన్ని మార్చింది… కానీ అతను తీసుకున్న నిర్ణయం గొప్పది!",
-        "scenes": [
-            "పాఠశాలకు వెళ్తున్న బాలుడికి దారిలో ఒక పర్సు దొరికింది.",
-            "పర్సులో డబ్బుతో పాటు ఒక చిరునామా కూడా ఉంది.",
-            "బాలుడు ఆ చిరునామా వెతికి యజమానికి పర్సు ఇచ్చాడు.",
-            "ఆ వ్యక్తి బాలుడి నిజాయితీకి కృతజ్ఞతలు తెలిపాడు.",
-            "బాలుడు చిరునవ్వుతో తన పాఠశాలకు వెళ్లిపోయాడు."
-        ],
-        "moral": "నిజాయితీనే నిజమైన సంపద."
+SAMPLE_STORY = {
+    "title": "చిన్న ఉడుత చేసిన గొప్ప సహాయం",
+    "hook": "ఒక చిన్న ఉడుత చేసిన పని మొత్తం అడవిని మార్చేసింది!",
+    "scenes": [
+        "ఒక అడవిలో చిన్న ఉడుతకు ఒక్క పండు మాత్రమే దొరికింది.",
+        "దారిలో ఆకలితో ఉన్న చిన్న పక్షి కనిపించింది.",
+        "ఉడుత తన పండును రెండు భాగాలుగా చేసి పక్షికి ఇచ్చింది.",
+        "ఆ సహాయం చూసిన ఇతర జంతువులు కూడా ఆహారం పంచుకున్నాయి.",
+        "ఆ రోజు అడవిలో ఎవ్వరూ ఆకలితో ఉండలేదు."
+    ],
+    "moral": "పంచుకుంటే ఆనందం రెట్టింపు అవుతుంది."
+}
+
+def generate_with_gemini(api_key):
+    prompt = """Write one original, emotional Telugu YouTube Shorts story.
+Return ONLY valid JSON with these keys:
+title (short Telugu title), hook (one exciting Telugu sentence),
+scenes (exactly 6 short Telugu narration sentences),
+moral (one short Telugu lesson).
+The story should be family-friendly, cinematic, easy to narrate in 30-45 seconds.
+Do not include markdown fences."""
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.9,
+            "responseMimeType": "application/json"
+        }
     }
-]
+    request = urllib.request.Request(
+        API_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key
+        },
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        story = json.loads(text)
+        if not isinstance(story.get("scenes"), list) or len(story["scenes"]) != 6:
+            raise ValueError("Gemini response must contain exactly 6 scenes.")
+        for key in ("title", "hook", "moral"):
+            if not isinstance(story.get(key), str) or not story[key].strip():
+                raise ValueError(f"Gemini response is missing {key}.")
+        return story, "Gemini API"
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:1200]
+        raise RuntimeError(f"Gemini API returned HTTP {exc.code}: {detail}") from None
+    except (KeyError, IndexError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Could not parse Gemini response: {exc}") from None
+
+api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+if api_key:
+    story, source = generate_with_gemini(api_key)
+else:
+    story, source = SAMPLE_STORY, "Built-in sample (GEMINI_API_KEY secret not configured)"
 
 today = datetime.now(timezone.utc).date()
-story = STORIES[today.toordinal() % len(STORIES)]
-
 out = Path("output")
 out.mkdir(exist_ok=True)
+
 content = [
     f"# {story['title']}",
     "",
     f"**Date (UTC):** {today.isoformat()}",
     "**Format:** YouTube Shorts | 9:16 | 30–45 seconds",
+    f"**Story source:** {source}",
     "",
     "## Opening hook",
     story["hook"],
@@ -60,9 +85,14 @@ content = [
     "## Telugu scene narration",
 ]
 content.extend(f"{i}. {line}" for i, line in enumerate(story["scenes"], 1))
-content += ["", "## Moral", story["moral"], "",
-            "## Production status",
-            "Story package generated automatically by GitHub Actions.",
-            "Image generation, voiceover, video rendering and YouTube publishing are not connected yet."]
+content += [
+    "",
+    "## Moral",
+    story["moral"],
+    "",
+    "## Production status",
+    "Telugu story brief generated by GitHub Actions.",
+    "Images, Telugu voiceover, subtitles, MP4 rendering and YouTube publishing are not connected yet."
+]
 (out / "daily_story.md").write_text("\n".join(content), encoding="utf-8")
-print(f"Created {out / 'daily_story.md'}")
+print(f"Created {out / 'daily_story.md'} using {source}")
