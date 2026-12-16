@@ -1,0 +1,32 @@
+name: Daily Telugu Shorts Story
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 09:00 Asia/Kolkata (UTC+05:30)
+    - cron: "30 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  generate-story:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate Telugu story package
+        run: python generate_story.py
+
+      - name: Save story as downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-telugu-short-story
+          path: output/daily_story.md
+          retention-days: 7
