@@ -22,6 +22,8 @@ jobs:
           python-version: "3.12"
 
       - name: Generate Telugu story package
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python generate_story.py
 
       - name: Save story as downloadable artifact
