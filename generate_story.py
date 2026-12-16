@@ -1,8 +1,8 @@
 import json
 import os
+import time
 import urllib.error
 import urllib.request
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,7 +17,8 @@ SAMPLE_STORY = {
         "దారిలో ఆకలితో ఉన్న చిన్న పక్షి కనిపించింది.",
         "ఉడుత తన పండును రెండు భాగాలుగా చేసి పక్షికి ఇచ్చింది.",
         "ఆ సహాయం చూసిన ఇతర జంతువులు కూడా ఆహారం పంచుకున్నాయి.",
-        "ఆ రోజు అడవిలో ఎవ్వరూ ఆకలితో ఉండలేదు."
+        "ఆ రోజు అడవిలో ఎవ్వరూ ఆకలితో ఉండలేదు.",
+        "పంచుకోవడం వల్ల అడవి అంతా ఆనందంతో నిండిపోయింది."
     ],
     "moral": "పంచుకుంటే ఆనందం రెట్టింపు అవుతుంది."
 }
@@ -40,12 +41,11 @@ Do not include markdown fences."""
     request = urllib.request.Request(
         API_URL,
         data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key
-        },
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST"
     )
+
+    data = None
     for attempt in range(4):
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
@@ -66,16 +66,22 @@ Do not include markdown fences."""
                 time.sleep(wait_seconds)
                 continue
             raise RuntimeError(f"Could not connect to Gemini API: {exc}") from None
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-        story = json.loads(text)
-        if not isinstance(story.get("scenes"), list) or len(story["scenes"]) != 6:
-            raise ValueError("Gemini response must contain exactly 6 scenes.")
-        for key in ("title", "hook", "moral"):
-            if not isinstance(story.get(key), str) or not story[key].strip():
-                raise ValueError(f"Gemini response is missing {key}.")
-        return story, "Gemini API"
+
+    if data is None:
+        raise RuntimeError("Gemini API did not return a response after retries.")
+
+    try:
+        response_text = data["candidates"][0]["content"]["parts"][0]["text"]
+        story = json.loads(response_text)
     except (KeyError, IndexError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Could not parse Gemini response: {exc}") from None
+
+    if not isinstance(story.get("scenes"), list) or len(story["scenes"]) != 6:
+        raise ValueError("Gemini response must contain exactly 6 scenes.")
+    for key in ("title", "hook", "moral"):
+        if not isinstance(story.get(key), str) or not story[key].strip():
+            raise ValueError(f"Gemini response is missing {key}.")
+    return story, "Gemini API"
 
 api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 if api_key:
@@ -86,7 +92,6 @@ else:
 today = datetime.now(timezone.utc).date()
 out = Path("output")
 out.mkdir(exist_ok=True)
-
 content = [
     f"# {story['title']}",
     "",
