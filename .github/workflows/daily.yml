@@ -1,3 +1,4 @@
+
 name: Daily Telugu Shorts Story
 
 on:
@@ -9,9 +10,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: daily-telugu-shorts-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   generate-story:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -21,14 +27,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Generate Telugu story package
+      - name: Generate Level 2 Telugu production package
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
         run: python generate_story.py
 
-      - name: Save story as downloadable artifact
+      - name: Validate generated package
+        run: python -m unittest discover -s tests -v
+
+      - name: Upload production package
         uses: actions/upload-artifact@v4
         with:
-          name: daily-telugu-short-story
-          path: output/daily_story.md
-          retention-days: 7
+          name: dream-ai-now-level2-${{ github.run_number }}
+          path: |
+            output/story.json
+            output/production_package.md
+            output/telugu_narration.txt
+            output/subtitles.srt
+            output/thumbnail_prompt.txt
+            output/seo.txt
+            output/dream-ai-now-level2-package.zip
+          if-no-files-found: error
+          retention-days: 14
